@@ -1,0 +1,1725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ShelfScan — Books, Movies & Board Games Catalog</title>
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter & Merriweather fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:ital,wght@0,700;1,400&display=swap" rel="stylesheet">
+    <!-- html5-qrcode for ISBN barcode scanning & image decoding -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" type="text/javascript"></script>
+    <!-- Tone.js for subtle scan confirmation tone -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        serif: ['Merriweather', 'serif'],
+                    },
+                    colors: {
+                        parchment: '#FAF8F5',
+                        ink: '#1E293B',
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        /* Hide horizontal scrollbars while keeping touch scrolling smooth */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="bg-parchment text-ink font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Header & Stats -->
+    <header class="bg-white border-b border-stone-200 sticky top-0 z-30 shadow-xs">
+        <div class="max-w-5xl mx-auto px-4 py-3 sm:py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shadow-xs text-xl">
+                        📚
+                    </div>
+                    <div>
+                        <h1 class="font-serif text-xl font-bold text-slate-900 tracking-tight">ShelfScan</h1>
+                        <p class="text-xs text-slate-500">Personal Books, Movies & Board Games</p>
+                    </div>
+                </div>
+
+                <!-- Mobile Quick Stats -->
+                <div class="flex sm:hidden items-center gap-2 bg-stone-100 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700">
+                    <span id="mobile-stat-1">0 Items</span>
+                    <span class="text-stone-300">•</span>
+                    <span id="mobile-stat-2">0</span>
+                </div>
+            </div>
+
+            <!-- Desktop Stats & Backup/Export -->
+            <div class="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-4">
+                <div class="hidden sm:flex items-center gap-4 bg-stone-100 px-4 py-2 rounded-xl border border-stone-200/70">
+                    <div class="text-center">
+                        <span id="stat-1-val" class="block text-sm font-bold text-slate-900">0</span>
+                        <span id="stat-1-label" class="text-[11px] uppercase tracking-wider text-slate-500 font-medium">Books</span>
+                    </div>
+                    <div class="h-6 w-px bg-stone-300"></div>
+                    <div class="text-center">
+                        <span id="stat-2-val" class="block text-sm font-bold text-slate-900">0</span>
+                        <span id="stat-2-label" class="text-[11px] uppercase tracking-wider text-slate-500 font-medium">Pages</span>
+                    </div>
+                    <div class="h-6 w-px bg-stone-300"></div>
+                    <div class="text-center">
+                        <span id="stat-3-val" class="block text-sm font-bold text-emerald-700">0</span>
+                        <span id="stat-3-label" class="text-[11px] uppercase tracking-wider text-slate-500 font-medium">Read</span>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 w-full sm:w-auto justify-end">
+                    <button type="button" onclick="exportCSV()" class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-stone-300 rounded-lg hover:bg-stone-50 transition shadow-2xs">
+                        <span>CSV</span>
+                    </button>
+                    <button type="button" onclick="exportJSON()" class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-stone-300 rounded-lg hover:bg-stone-50 transition shadow-2xs">
+                        <span>Backup</span>
+                    </button>
+                    <label class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-stone-300 rounded-lg hover:bg-stone-50 transition shadow-2xs cursor-pointer">
+                        <span>Restore</span>
+                        <input type="file" id="import-json-input" accept=".json,application/json" class="hidden" onchange="importJSON(event)">
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Primary Media Switcher Tabs -->
+        <div class="bg-stone-50/90 border-t border-stone-200/80">
+            <div class="max-w-5xl mx-auto px-4 py-2">
+                <div class="grid grid-cols-3 gap-1.5 bg-stone-200/75 p-1 rounded-xl" role="tablist">
+                    <button type="button" id="media-tab-books" onclick="switchMediaTab('books')" role="tab" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition shadow-2xs bg-white text-slate-900">
+                        <span>📚</span>
+                        <span>Books</span>
+                        <span id="tab-count-books" class="px-1.5 py-0.5 rounded-md text-[10px] bg-amber-100 text-amber-800">0</span>
+                    </button>
+                    <button type="button" id="media-tab-movies" onclick="switchMediaTab('movies')" role="tab" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900">
+                        <span>🎬</span>
+                        <span>Movies</span>
+                        <span id="tab-count-movies" class="px-1.5 py-0.5 rounded-md text-[10px] bg-stone-200 text-slate-600">0</span>
+                    </button>
+                    <button type="button" id="media-tab-games" onclick="switchMediaTab('games')" role="tab" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900">
+                        <span>🎲</span>
+                        <span>Board Games</span>
+                        <span id="tab-count-games" class="px-1.5 py-0.5 rounded-md text-[10px] bg-stone-200 text-slate-600">0</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-6 space-y-6">
+
+        <!-- TAB 1: BOOKS SCANNER & MANUAL ISBN PANEL -->
+        <section id="panel-books" class="bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
+            <div class="p-4 sm:p-6">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                    <div>
+                        <h2 class="font-serif text-lg font-bold text-slate-900">Add Books to Your Shelf</h2>
+                        <p class="text-sm text-slate-500">Scan a back-cover ISBN barcode with your camera, snap a barcode photo, or type an ISBN.</p>
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+                        <button type="button" id="toggle-scanner-btn" onclick="toggleScanner()" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-semibold text-sm text-white bg-amber-600 hover:bg-amber-700 active:bg-amber-800 transition shadow-xs">
+                            <span id="scanner-btn-text">Start Camera</span>
+                        </button>
+                        <label class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-semibold text-sm text-slate-800 bg-stone-100 hover:bg-stone-200 border border-stone-300 transition cursor-pointer">
+                            <span>📷 Scan from Photo</span>
+                            <input type="file" id="barcode-photo-input" accept="image/*" capture="environment" class="hidden" onchange="handleBarcodePhoto(event)">
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Scan into Collection Selector -->
+                <div class="mb-4 p-3 rounded-xl bg-amber-50/70 border border-amber-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div class="flex items-center gap-2 text-xs sm:text-sm font-medium text-amber-950">
+                        <span>🏷️</span>
+                        <span>Scan into Book Collection:</span>
+                    </div>
+                    <select id="active-scan-collection" class="w-full sm:max-w-xs px-3 py-2 bg-white border border-amber-300 rounded-lg text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                        <option value="AUTO">✨ Auto-Detect from Book Info</option>
+                    </select>
+                </div>
+
+                <!-- Live Camera Viewport -->
+                <div id="scanner-wrapper" class="hidden mb-5">
+                    <div class="relative bg-slate-900 rounded-xl overflow-hidden border-2 border-amber-500/50 max-w-md mx-auto">
+                        <div id="reader" class="w-full"></div>
+                        <div class="bg-slate-900/90 text-slate-200 text-xs text-center py-2 px-3">
+                            Hold the ISBN barcode steadily inside the frame.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Camera Error / HTTPS Notice -->
+                <div id="camera-error-box" class="hidden mb-5 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+                    <p class="font-semibold">Live Camera Unavailable</p>
+                    <p id="camera-error-desc" class="text-xs mt-1 text-rose-700 leading-relaxed">
+                        Use <strong>Scan from Photo</strong>, enter the ISBN manually below, or open this page over <strong>HTTPS</strong> with camera permissions enabled.
+                    </p>
+                </div>
+
+                <!-- Manual ISBN & Sample Button -->
+                <div class="pt-4 border-t border-stone-100 flex flex-col sm:flex-row gap-2.5">
+                    <form onsubmit="handleManualISBNSubmit(event)" class="flex-1 flex gap-2">
+                        <input
+                            type="text"
+                            id="manual-isbn-input"
+                            inputmode="numeric"
+                            placeholder="Enter ISBN-10 or ISBN-13 (e.g. 9780735211292)"
+                            class="flex-1 px-3.5 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                        >
+                        <button type="submit" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium rounded-xl transition shrink-0">
+                            Add Book
+                        </button>
+                    </form>
+                    <button type="button" onclick="trySampleISBN()" class="px-3.5 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs sm:text-sm font-medium rounded-xl transition shrink-0">
+                        ⚡ Try Sample ISBN
+                    </button>
+                </div>
+            </div>
+
+            <!-- Lookup Loader -->
+            <div id="lookup-loader" class="hidden bg-amber-50 border-t border-amber-200 px-4 py-3 flex items-center justify-center gap-2.5 text-sm text-amber-900 font-medium">
+                <svg class="animate-spin h-4 w-4 text-amber-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <span id="lookup-loader-text">Looking up book details...</span>
+            </div>
+        </section>
+
+        <!-- TAB 2: MOVIES MANUAL ENTRY PANEL -->
+        <section id="panel-movies" class="hidden bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
+            <div class="p-4 sm:p-6 space-y-4">
+                <div>
+                    <h2 class="font-serif text-lg font-bold text-slate-900">Add Movies to Your Collection</h2>
+                    <p class="text-sm text-slate-500">Type a movie title to add it to your catalog with optional format, year, director, and collection.</p>
+                </div>
+
+                <form onsubmit="handleAddMovie(event)" class="space-y-3">
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input
+                            type="text"
+                            id="movie-title-input"
+                            placeholder="Enter movie title (e.g., Dune, The Princess Bride)..."
+                            required
+                            class="flex-1 px-3.5 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                        >
+                        <button type="submit" class="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold rounded-xl transition shrink-0">
+                            + Add Movie
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <select id="movie-format-input" class="px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500">
+                            <option value="Blu-ray">📀 Blu-ray</option>
+                            <option value="4K UHD">💿 4K UHD</option>
+                            <option value="DVD">💽 DVD</option>
+                            <option value="Digital">☁️ Digital</option>
+                            <option value="VHS / Other">📼 VHS / Other</option>
+                        </select>
+                        <input type="text" id="movie-year-input" inputmode="numeric" maxlength="4" placeholder="Year (optional)" class="px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                        <input type="text" id="movie-director-input" placeholder="Director (optional)" class="px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                        <select id="movie-collection-input" class="px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500">
+                            <option value="">Collection (Optional)</option>
+                        </select>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <!-- TAB 3: BOARD GAMES MANUAL ENTRY PANEL -->
+        <section id="panel-games" class="hidden bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
+            <div class="p-4 sm:p-6 space-y-4">
+                <div>
+                    <h2 class="font-serif text-lg font-bold text-slate-900">Add Board Games to Your Shelf</h2>
+                    <p class="text-sm text-slate-500">Type the name of a board game with optional players, playtime, status, and collection.</p>
+                </div>
+
+                <form onsubmit="handleAddGame(event)" class="space-y-3">
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input
+                            type="text"
+                            id="game-title-input"
+                            placeholder="Enter board game name (e.g., Catan, Azul, Wingspan)..."
+                            required
+                            class="flex-1 px-3.5 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                        >
+                        <button type="submit" class="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold rounded-xl transition shrink-0">
+                            + Add Board Game
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <select id="game-players-input" class="px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500">
+                            <option value="2-4 Players">👥 2–4 Players</option>
+                            <option value="1-2 Players">👤 1–2 Players</option>
+                            <option value="1-4 Players">👥 1–4 Players</option>
+                            <option value="2-6 Players">👨‍👩‍👧‍👦 2–6 Players</option>
+                            <option value="Party (4+)">🎉 Party (4+)</option>
+                        </select>
+                        <select id="game-playtime-input" class="px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500">
+                            <option value="30-60 min">⏱️ 30–60 min</option>
+                            <option value="15-30 min">⚡ 15–30 min</option>
+                            <option value="60-90 min">🕰️ 60–90 min</option>
+                            <option value="2+ hours">🏔️ 2+ hours</option>
+                        </select>
+                        <select id="game-status-input" class="px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500">
+                            <option value="Played">🎲 Played</option>
+                            <option value="Unplayed">📦 Unplayed</option>
+                            <option value="Favorite">⭐ Favorite</option>
+                        </select>
+                        <select id="game-collection-input" class="px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500">
+                            <option value="">Collection (Optional)</option>
+                        </select>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <!-- Collection Shelf Tabs + Search, Filter & Sort -->
+        <section class="space-y-3">
+            <div id="collection-tabs-bar" class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar"></div>
+
+            <div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+                <div class="relative flex-1">
+                    <input
+                        type="text"
+                        id="search-input"
+                        oninput="renderCatalog()"
+                        placeholder="Search your catalog..."
+                        class="w-full px-4 py-2.5 bg-white border border-stone-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs"
+                    >
+                </div>
+                <div class="flex gap-2">
+                    <select id="filter-status" onchange="renderCatalog()" class="flex-1 sm:flex-initial px-3 py-2.5 bg-white border border-stone-200 rounded-xl text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs">
+                        <option value="ALL">All Statuses</option>
+                    </select>
+                    <select id="sort-select" onchange="renderCatalog()" class="flex-1 sm:flex-initial px-3 py-2.5 bg-white border border-stone-200 rounded-xl text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs">
+                        <option value="newest">Recently Added</option>
+                        <option value="title">Title (A–Z)</option>
+                    </select>
+                </div>
+            </div>
+        </section>
+
+        <!-- Empty State -->
+        <section id="empty-state" class="hidden bg-white rounded-2xl border border-dashed border-stone-300 p-10 text-center">
+            <div id="empty-state-icon" class="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-4 text-3xl">📚</div>
+            <h3 id="empty-state-title" class="font-serif text-lg font-bold text-slate-900">Nothing here yet</h3>
+            <p id="empty-state-desc" class="text-sm text-slate-500 max-w-md mx-auto mt-1.5 mb-5"></p>
+            <button type="button" id="empty-state-cta" onclick="trySampleISBN()" class="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold rounded-xl transition">
+                Try Sample ISBN
+            </button>
+        </section>
+
+        <!-- Catalog Grid -->
+        <section id="catalog-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></section>
+    </main>
+
+    <!-- Edit Item Modal -->
+    <div id="edit-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-stone-200 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-start justify-between gap-3 mb-4">
+                <div>
+                    <h3 id="modal-item-title" class="font-serif font-bold text-lg text-slate-900 leading-snug">Edit Item</h3>
+                    <p id="modal-item-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
+                </div>
+                <button type="button" onclick="closeEditModal()" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg">✕</button>
+            </div>
+
+            <div class="space-y-4">
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500">Collections</label>
+                        <button type="button" onclick="openCollectionsModal()" class="text-xs font-semibold text-amber-700 hover:text-amber-800">+ Manage</button>
+                    </div>
+                    <div id="modal-collections-list" class="flex flex-wrap gap-1.5"></div>
+                </div>
+
+                <div id="modal-extra-fields" class="space-y-3"></div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Status</label>
+                    <select id="modal-status-select" class="w-full px-3 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"></select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Rating</label>
+                    <div id="modal-rating-stars" class="flex gap-1.5 items-center"></div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Notes</label>
+                    <textarea id="modal-notes-input" rows="3" placeholder="Shelf location, notes, lent to..." class="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"></textarea>
+                </div>
+            </div>
+
+            <div class="mt-6 flex items-center justify-end gap-2">
+                <button type="button" onclick="closeEditModal()" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-stone-100 rounded-xl transition">Cancel</button>
+                <button type="button" onclick="saveItemEdits()" class="px-5 py-2 text-sm font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition">Save Changes</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Manage Collections Modal -->
+    <div id="collections-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-stone-200 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-start justify-between gap-3 mb-4">
+                <div>
+                    <h3 id="collections-modal-title" class="font-serif font-bold text-lg text-slate-900">Manage Collections</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">Create or remove custom shelves for this tab.</p>
+                </div>
+                <button type="button" onclick="closeCollectionsModal()" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg">✕</button>
+            </div>
+
+            <form onsubmit="handleAddCollection(event)" class="p-3.5 bg-stone-50 rounded-xl border border-stone-200 mb-4 space-y-3">
+                <div class="flex gap-2">
+                    <input type="text" id="new-col-emoji" value="🏷️" maxlength="4" class="w-12 text-center py-2 bg-white border border-stone-300 rounded-lg text-base focus:outline-none focus:ring-2 focus:ring-amber-500">
+                    <input type="text" id="new-col-name" placeholder="Collection name..." required class="flex-1 px-3 py-2 bg-white border border-stone-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                    <div id="color-picker-row" class="flex items-center gap-1.5"></div>
+                    <button type="submit" class="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg transition">+ Create</button>
+                </div>
+            </form>
+
+            <div id="manage-collections-list" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
+
+            <div class="mt-5 flex justify-end">
+                <button type="button" onclick="closeCollectionsModal()" class="px-4 py-2 text-sm font-medium text-slate-700 bg-stone-100 hover:bg-stone-200 rounded-xl transition">Done</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div id="delete-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-stone-200 text-center">
+            <h3 class="font-serif font-bold text-lg text-slate-900">Remove Item?</h3>
+            <p id="delete-modal-text" class="text-sm text-slate-500 mt-1 mb-5"></p>
+            <div class="flex gap-2">
+                <button type="button" onclick="closeDeleteModal()" class="flex-1 py-2.5 text-sm font-medium text-slate-700 bg-stone-100 hover:bg-stone-200 rounded-xl transition">Cancel</button>
+                <button type="button" id="confirm-delete-btn" class="flex-1 py-2.5 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition">Remove</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const STORAGE_KEY = 'shelfscan_clean_v1';
+
+        const COLLECTION_COLORS = {
+            amber:   { bg: 'bg-amber-100',   text: 'text-amber-800',   border: 'border-amber-200',   dot: 'bg-amber-500' },
+            emerald: { bg: 'bg-emerald-100', text: 'text-emerald-800', border: 'border-emerald-200', dot: 'bg-emerald-500' },
+            sky:     { bg: 'bg-sky-100',     text: 'text-sky-800',     border: 'border-sky-200',     dot: 'bg-sky-500' },
+            rose:    { bg: 'bg-rose-100',    text: 'text-rose-800',    border: 'border-rose-200',    dot: 'bg-rose-500' },
+            purple:  { bg: 'bg-purple-100',  text: 'text-purple-800',  border: 'border-purple-200',  dot: 'bg-purple-500' },
+            stone:   { bg: 'bg-stone-200',   text: 'text-stone-800',   border: 'border-stone-300',   dot: 'bg-stone-500' }
+        };
+
+        const DEFAULT_COLLECTIONS = {
+            books: [
+                { id: 'b_toddler', name: 'Infant & Toddler', emoji: '🧸', color: 'sky', keywords: ['juvenile', 'board book', 'picture book', 'toddler', 'baby', 'children'] },
+                { id: 'b_teen', name: 'Teen & YA', emoji: '🎧', color: 'purple', keywords: ['young adult', 'teen', 'juvenile fiction'] },
+                { id: 'b_war', name: 'War & Military History', emoji: '🎖️', color: 'stone', keywords: ['war', 'military', 'world war', 'battle', 'army', 'navy', 'combat'] },
+                { id: 'b_cook', name: 'Cookbooks & Food', emoji: '🍳', color: 'amber', keywords: ['cooking', 'cookbook', 'recipes', 'baking', 'culinary', 'food'] },
+                { id: 'b_fiction', name: 'Fiction & Literature', emoji: '📖', color: 'rose', keywords: ['fiction', 'literature', 'novel', 'thriller', 'fantasy', 'mystery'] },
+                { id: 'b_nonfic', name: 'Non-Fiction & Tech', emoji: '⚙️', color: 'emerald', keywords: ['history', 'science', 'technology', 'biography', 'psychology'] }
+            ],
+            movies: [
+                { id: 'm_action', name: 'Action & War', emoji: '💥', color: 'stone' },
+                { id: 'm_family', name: 'Family & Kids', emoji: '🧸', color: 'sky' },
+                { id: 'm_scifi', name: 'Sci-Fi & Fantasy', emoji: '🚀', color: 'purple' },
+                { id: 'm_comedy', name: 'Comedy', emoji: '😂', color: 'amber' },
+                { id: 'm_drama', name: 'Drama & Classics', emoji: '🎞️', color: 'rose' }
+            ],
+            games: [
+                { id: 'g_strategy', name: 'Strategy', emoji: '♟️', color: 'purple' },
+                { id: 'g_family', name: 'Family & Party', emoji: '🎉', color: 'amber' },
+                { id: 'g_kids', name: 'Kids Games', emoji: '🧸', color: 'sky' },
+                { id: 'g_coop', name: 'Co-op', emoji: '🤝', color: 'emerald' }
+            ]
+        };
+
+        const STATUS_OPTIONS = {
+            books: [
+                { value: 'Unread', label: 'Unread', badge: 'bg-stone-100 text-slate-700 border-stone-200' },
+                { value: 'Reading', label: 'Reading', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
+                { value: 'Read', label: 'Read ✓', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' }
+            ],
+            movies: [
+                { value: 'Unwatched', label: 'Unwatched', badge: 'bg-stone-100 text-slate-700 border-stone-200' },
+                { value: 'Watching', label: 'Watching', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
+                { value: 'Watched', label: 'Watched ✓', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' }
+            ],
+            games: [
+                { value: 'Played', label: 'Played ✓', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+                { value: 'Unplayed', label: 'Unplayed', badge: 'bg-stone-100 text-slate-700 border-stone-200' },
+                { value: 'Favorite', label: 'Favorite ★', badge: 'bg-amber-100 text-amber-800 border-amber-200' }
+            ]
+        };
+
+        const SAMPLE_ISBNS = [
+            '9780694003617',
+            '9780385754729',
+            '9781476753836',
+            '9780393354324',
+            '9780735211292'
+        ];
+
+        let state = {
+            books: [],
+            movies: [],
+            games: [],
+            collections: {
+                books: cloneDefault('books'),
+                movies: cloneDefault('movies'),
+                games: cloneDefault('games')
+            }
+        };
+
+        let activeMediaTab = 'books';
+        let selectedCollection = 'ALL';
+        let sampleIdx = 0;
+
+        let html5QrCode = null;
+        let isScanning = false;
+        let lastScanCode = null;
+        let lastScanTime = 0;
+
+        let editingId = null;
+        let editingCollections = [];
+        let editingRating = 0;
+        let deletingId = null;
+        let newColColor = 'amber';
+
+        function cloneDefault(key) {
+            return JSON.parse(JSON.stringify(DEFAULT_COLLECTIONS[key]));
+        }
+
+        function createId(prefix) {
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+                return window.crypto.randomUUID();
+            }
+            return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        }
+
+        function escapeHTML(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const toast = document.createElement('div');
+            const palette = {
+                success: 'bg-emerald-900 text-white border-emerald-700',
+                error: 'bg-rose-900 text-white border-rose-700',
+                warning: 'bg-amber-900 text-white border-amber-700',
+                info: 'bg-slate-900 text-white border-slate-700'
+            };
+            toast.className = `${palette[type] || palette.info} pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-sm font-medium flex items-center justify-between gap-3`;
+            toast.innerHTML = `<span>${escapeHTML(message)}</span><button type="button" onclick="this.parentElement.remove()" class="text-white/70 hover:text-white text-xs font-bold">✕</button>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                if (toast.parentElement) toast.remove();
+            }, 3800);
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const parsed = JSON.parse(raw);
+                state.books = Array.isArray(parsed.books) ? parsed.books : [];
+                state.movies = Array.isArray(parsed.movies) ? parsed.movies : [];
+                state.games = Array.isArray(parsed.games) ? parsed.games : [];
+                state.collections = {
+                    books: Array.isArray(parsed.collections && parsed.collections.books) && parsed.collections.books.length ? parsed.collections.books : cloneDefault('books'),
+                    movies: Array.isArray(parsed.collections && parsed.collections.movies) && parsed.collections.movies.length ? parsed.collections.movies : cloneDefault('movies'),
+                    games: Array.isArray(parsed.collections && parsed.collections.games) && parsed.collections.games.length ? parsed.collections.games : cloneDefault('games')
+                };
+            } catch (err) {
+                console.error('Failed to read localStorage:', err);
+            }
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (err) {
+                showToast('Unable to save to browser storage. Try exporting a JSON backup.', 'error');
+            }
+            updateStats();
+        }
+
+        function playBeep() {
+            try {
+                if (typeof Tone !== 'undefined') {
+                    const synth = new Tone.Synth({
+                        oscillator: { type: 'sine' },
+                        envelope: { attack: 0.005, decay: 0.08, sustain: 0, release: 0.08 }
+                    }).toDestination();
+                    synth.triggerAttackRelease('C6', '16n');
+                }
+            } catch (e) {}
+        }
+
+        // =====================================================================
+        // TAB SWITCHING & FILTER SYNC
+        // =====================================================================
+        async function switchMediaTab(tab) {
+            if (tab !== 'books' && isScanning) {
+                await stopScanner();
+            }
+            activeMediaTab = tab;
+            selectedCollection = 'ALL';
+            document.getElementById('search-input').value = '';
+
+            ['books', 'movies', 'games'].forEach(t => {
+                const btn = document.getElementById(`media-tab-${t}`);
+                const panel = document.getElementById(`panel-${t}`);
+                const badge = document.getElementById(`tab-count-${t}`);
+                if (t === tab) {
+                    btn.className = 'flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition shadow-2xs bg-white text-slate-900';
+                    badge.className = 'px-1.5 py-0.5 rounded-md text-[10px] bg-amber-100 text-amber-800';
+                    panel.classList.remove('hidden');
+                } else {
+                    btn.className = 'flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900';
+                    badge.className = 'px-1.5 py-0.5 rounded-md text-[10px] bg-stone-200 text-slate-600';
+                    panel.classList.add('hidden');
+                }
+            });
+
+            syncCollectionDropdowns();
+            syncFilterAndSort();
+            renderCatalog();
+        }
+
+        function syncCollectionDropdowns() {
+            const bookScan = document.getElementById('active-scan-collection');
+            if (bookScan) {
+                const prev = bookScan.value;
+                bookScan.innerHTML = `<option value="AUTO">✨ Auto-Detect from Book Info</option>` +
+                    state.collections.books.map(c => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.emoji)} ${escapeHTML(c.name)}</option>`).join('');
+                if (prev === 'AUTO' || state.collections.books.some(c => c.id === prev)) {
+                    bookScan.value = prev;
+                }
+            }
+
+            const movieCol = document.getElementById('movie-collection-input');
+            if (movieCol) {
+                const prev = movieCol.value;
+                movieCol.innerHTML = `<option value="">Collection (Optional)</option>` +
+                    state.collections.movies.map(c => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.emoji)} ${escapeHTML(c.name)}</option>`).join('');
+                if (state.collections.movies.some(c => c.id === prev)) movieCol.value = prev;
+            }
+
+            const gameCol = document.getElementById('game-collection-input');
+            if (gameCol) {
+                const prev = gameCol.value;
+                gameCol.innerHTML = `<option value="">Collection (Optional)</option>` +
+                    state.collections.games.map(c => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.emoji)} ${escapeHTML(c.name)}</option>`).join('');
+                if (state.collections.games.some(c => c.id === prev)) gameCol.value = prev;
+            }
+        }
+
+        function syncFilterAndSort() {
+            const statusEl = document.getElementById('filter-status');
+            const sortEl = document.getElementById('sort-select');
+            const searchEl = document.getElementById('search-input');
+
+            const opts = STATUS_OPTIONS[activeMediaTab] || [];
+            statusEl.innerHTML = `<option value="ALL">All Statuses</option>` +
+                opts.map(o => `<option value="${escapeHTML(o.value)}">${escapeHTML(o.label.replace(' ✓', '').replace(' ★', ''))}</option>`).join('');
+
+            if (activeMediaTab === 'books') {
+                searchEl.placeholder = 'Search books by title, author, collection, or ISBN...';
+                sortEl.innerHTML = `
+                    <option value="newest">Recently Added</option>
+                    <option value="title">Title (A–Z)</option>
+                    <option value="creator">Author (A–Z)</option>
+                    <option value="pages">Page Count</option>
+                `;
+            } else if (activeMediaTab === 'movies') {
+                searchEl.placeholder = 'Search movies by title, director, format, or collection...';
+                sortEl.innerHTML = `
+                    <option value="newest">Recently Added</option>
+                    <option value="title">Title (A–Z)</option>
+                    <option value="year">Release Year</option>
+                `;
+            } else {
+                searchEl.placeholder = 'Search board games by name, players, or collection...';
+                sortEl.innerHTML = `
+                    <option value="newest">Recently Added</option>
+                    <option value="title">Name (A–Z)</option>
+                    <option value="plays">Most Played</option>
+                `;
+            }
+        }
+
+        // =====================================================================
+        // BOOKS: CAMERA BARCODE SCANNER, PHOTO SCAN & METADATA LOOKUP
+        // =====================================================================
+        async function toggleScanner() {
+            if (isScanning) {
+                await stopScanner();
+            } else {
+                await startScanner();
+            }
+        }
+
+        async function startScanner() {
+            const wrapper = document.getElementById('scanner-wrapper');
+            const errBox = document.getElementById('camera-error-box');
+            const btn = document.getElementById('toggle-scanner-btn');
+            const btnText = document.getElementById('scanner-btn-text');
+
+            if (typeof Html5Qrcode === 'undefined') {
+                errBox.classList.remove('hidden');
+                showToast('Scanner library did not load. Use Scan from Photo or manual ISBN.', 'warning');
+                return;
+            }
+
+            errBox.classList.add('hidden');
+            wrapper.classList.remove('hidden');
+
+            try {
+                if (typeof Tone !== 'undefined' && Tone.context && Tone.context.state !== 'running') {
+                    await Tone.start().catch(() => {});
+                }
+
+                if (!html5QrCode) {
+                    html5QrCode = new Html5Qrcode('reader');
+                }
+
+                const config = {
+                    fps: 10,
+                    qrbox: { width: 250, height: 130 },
+                    aspectRatio: 1.5,
+                    formatsToSupport: [
+                        Html5QrcodeSupportedFormats.EAN_13,
+                        Html5QrcodeSupportedFormats.EAN_8,
+                        Html5QrcodeSupportedFormats.UPC_A,
+                        Html5QrcodeSupportedFormats.UPC_E
+                    ]
+                };
+
+                await html5QrCode.start(
+                    { facingMode: 'environment' },
+                    config,
+                    onBarcodeSuccess,
+                    () => {}
+                );
+
+                // Apply continuous autofocus & subtle zoom where supported by mobile lens
+                try {
+                    const track = html5QrCode.getRunningTrackCameraCapabilities ? null : null;
+                    const videoEl = document.querySelector('#reader video');
+                    if (videoEl && videoEl.srcObject) {
+                        const [videoTrack] = videoEl.srcObject.getVideoTracks();
+                        if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
+                            const caps = videoTrack.getCapabilities();
+                            const advanced = [];
+                            if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+                                advanced.push({ focusMode: 'continuous' });
+                            }
+                            if (caps.zoom && typeof caps.zoom.min === 'number' && typeof caps.zoom.max === 'number') {
+                                const targetZoom = Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.5));
+                                advanced.push({ zoom: targetZoom });
+                            }
+                            if (advanced.length > 0 && typeof videoTrack.applyConstraints === 'function') {
+                                await videoTrack.applyConstraints({ advanced }).catch(() => {});
+                            }
+                        }
+                    }
+                } catch (e) {}
+
+                isScanning = true;
+                btn.classList.remove('bg-amber-600', 'hover:bg-amber-700');
+                btn.classList.add('bg-rose-600', 'hover:bg-rose-700');
+                btnText.textContent = 'Stop Camera';
+            } catch (err) {
+                console.error('Camera start failed:', err);
+                wrapper.classList.add('hidden');
+                errBox.classList.remove('hidden');
+                const desc = document.getElementById('camera-error-desc');
+                if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+                    desc.innerHTML = 'Mobile browsers block live camera video on non-HTTPS links. Use <strong>Scan from Photo</strong>, enter the ISBN manually below, or host over <strong>HTTPS</strong>.';
+                } else {
+                    desc.textContent = `Camera permission or device error (${err && err.message ? err.message : 'unavailable'}). Try Scan from Photo or manual ISBN entry.`;
+                }
+            }
+        }
+
+        async function stopScanner() {
+            const wrapper = document.getElementById('scanner-wrapper');
+            const btn = document.getElementById('toggle-scanner-btn');
+            const btnText = document.getElementById('scanner-btn-text');
+
+            if (html5QrCode && isScanning) {
+                try {
+                    await html5QrCode.stop();
+                    await html5QrCode.clear();
+                } catch (e) {}
+            }
+
+            isScanning = false;
+            wrapper.classList.add('hidden');
+            btn.classList.remove('bg-rose-600', 'hover:bg-rose-700');
+            btn.classList.add('bg-amber-600', 'hover:bg-amber-700');
+            btnText.textContent = 'Start Camera';
+        }
+
+        function onBarcodeSuccess(decodedText) {
+            const clean = String(decodedText || '').replace(/[^0-9X]/gi, '');
+            const now = Date.now();
+            if (clean === lastScanCode && (now - lastScanTime) < 3500) return;
+            if (clean.length !== 10 && clean.length !== 13) return;
+
+            lastScanCode = clean;
+            lastScanTime = now;
+            playBeep();
+            lookupAndAddBook(clean);
+        }
+
+        async function handleBarcodePhoto(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            if (typeof Html5Qrcode === 'undefined') {
+                showToast('Barcode decoder unavailable. Enter the ISBN manually.', 'warning');
+                event.target.value = '';
+                return;
+            }
+
+            setBookLoader(true, 'Reading barcode from photo...');
+            try {
+                const tempScanner = new Html5Qrcode('reader');
+                const result = await tempScanner.scanFile(file, true);
+                await tempScanner.clear().catch(() => {});
+                const clean = String(result || '').replace(/[^0-9X]/gi, '');
+                if (clean.length === 10 || clean.length === 13) {
+                    playBeep();
+                    await lookupAndAddBook(clean);
+                } else {
+                    showToast('Could not read a valid ISBN barcode in that photo. Try a closer shot or enter ISBN manually.', 'warning');
+                }
+            } catch (err) {
+                showToast('No barcode detected in photo. Try clearer lighting or enter ISBN manually.', 'warning');
+            } finally {
+                setBookLoader(false);
+                event.target.value = '';
+            }
+        }
+
+        function handleManualISBNSubmit(event) {
+            event.preventDefault();
+            const input = document.getElementById('manual-isbn-input');
+            const clean = (input.value || '').trim().replace(/[^0-9X]/gi, '');
+            if (clean.length !== 10 && clean.length !== 13) {
+                showToast('Please enter a valid 10- or 13-digit ISBN.', 'warning');
+                return;
+            }
+            input.value = '';
+            lookupAndAddBook(clean);
+        }
+
+        function trySampleISBN() {
+            const isbn = SAMPLE_ISBNS[sampleIdx % SAMPLE_ISBNS.length];
+            sampleIdx++;
+            lookupAndAddBook(isbn);
+        }
+
+        function setBookLoader(visible, text = '') {
+            const loader = document.getElementById('lookup-loader');
+            const label = document.getElementById('lookup-loader-text');
+            if (visible) {
+                label.textContent = text;
+                loader.classList.remove('hidden');
+            } else {
+                loader.classList.add('hidden');
+            }
+        }
+
+        function autoDetectBookCollections(bookMeta) {
+            const corpus = [
+                bookMeta.title || '',
+                ...(bookMeta.categories || []),
+                bookMeta.description || ''
+            ].join(' ').toLowerCase();
+
+            return state.collections.books
+                .filter(col => {
+                    const kws = Array.isArray(col.keywords) && col.keywords.length > 0
+                        ? col.keywords
+                        : col.name.toLowerCase().split(/[\s&/,-]+/).filter(w => w.length > 2);
+                    return kws.some(kw => corpus.includes(String(kw).toLowerCase()));
+                })
+                .map(col => col.id);
+        }
+
+        async function lookupAndAddBook(isbn) {
+            if (state.books.some(b => b.isbn === isbn)) {
+                showToast(`Book with ISBN ${isbn} is already in your catalog.`, 'warning');
+                return;
+            }
+
+            setBookLoader(true, `Looking up ISBN ${isbn}...`);
+            try {
+                let meta = await fetchGoogleBooks(isbn);
+                if (!meta) {
+                    setBookLoader(true, `Checking Open Library for ${isbn}...`);
+                    meta = await fetchOpenLibrary(isbn);
+                }
+
+                if (!meta) {
+                    showToast(`No book found for ISBN ${isbn}.`, 'error');
+                    return;
+                }
+
+                const targetCol = document.getElementById('active-scan-collection').value;
+                const assignedCols = (targetCol && targetCol !== 'AUTO')
+                    ? [targetCol]
+                    : autoDetectBookCollections(meta);
+
+                const newBook = {
+                    id: createId('book'),
+                    isbn,
+                    title: meta.title || 'Untitled Book',
+                    authors: Array.isArray(meta.authors) && meta.authors.length ? meta.authors : ['Unknown Author'],
+                    publisher: meta.publisher || '',
+                    publishedYear: meta.publishedYear || '',
+                    pageCount: Number(meta.pageCount) || 0,
+                    categories: Array.isArray(meta.categories) ? meta.categories : [],
+                    coverUrl: meta.coverUrl || '',
+                    collections: assignedCols,
+                    status: 'Unread',
+                    rating: 0,
+                    notes: '',
+                    addedAt: Date.now()
+                };
+
+                state.books.unshift(newBook);
+                saveState();
+                renderCatalog();
+                showToast(`Added "${newBook.title}"!`, 'success');
+            } catch (err) {
+                console.error('Metadata lookup failed:', err);
+                showToast('Network error while looking up book details.', 'error');
+            } finally {
+                setBookLoader(false);
+            }
+        }
+
+        async function fetchGoogleBooks(isbn) {
+            try {
+                const res = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${encodeURIComponent(isbn)}`);
+                if (!res.ok) return null;
+                const data = await res.json();
+                if (!data.items || !data.items.length) return null;
+                const info = data.items[0].volumeInfo || {};
+                const rawCover = (info.imageLinks && (info.imageLinks.thumbnail || info.imageLinks.smallThumbnail)) || '';
+                const yearMatch = String(info.publishedDate || '').match(/\d{4}/);
+                return {
+                    title: info.title,
+                    authors: info.authors || ['Unknown Author'],
+                    publisher: info.publisher || '',
+                    publishedYear: yearMatch ? yearMatch[0] : '',
+                    pageCount: info.pageCount || 0,
+                    categories: info.categories || [],
+                    description: info.description || '',
+                    coverUrl: rawCover.replace('http://', 'https://')
+                };
+            } catch (e) {
+                return null;
+            }
+        }
+
+        async function fetchOpenLibrary(isbn) {
+            try {
+                const res = await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${encodeURIComponent(isbn)}&format=json&jscmd=data`);
+                if (!res.ok) return null;
+                const data = await res.json();
+                const entry = data[`ISBN:${isbn}`];
+                if (!entry) return null;
+                const yearMatch = String(entry.publish_date || '').match(/\d{4}/);
+                return {
+                    title: entry.title,
+                    authors: Array.isArray(entry.authors) && entry.authors.length ? entry.authors.map(a => a.name) : ['Unknown Author'],
+                    publisher: Array.isArray(entry.publishers) && entry.publishers.length ? entry.publishers[0].name : '',
+                    publishedYear: yearMatch ? yearMatch[0] : '',
+                    pageCount: entry.number_of_pages || 0,
+                    categories: Array.isArray(entry.subjects) ? entry.subjects.slice(0, 4).map(s => s.name) : [],
+                    description: '',
+                    coverUrl: (entry.cover && (entry.cover.medium || entry.cover.small)) || ''
+                };
+            } catch (e) {
+                return null;
+            }
+        }
+
+        // =====================================================================
+        // MOVIES & BOARD GAMES MANUAL ENTRY
+        // =====================================================================
+        function handleAddMovie(event) {
+            event.preventDefault();
+            const titleEl = document.getElementById('movie-title-input');
+            const formatEl = document.getElementById('movie-format-input');
+            const yearEl = document.getElementById('movie-year-input');
+            const directorEl = document.getElementById('movie-director-input');
+            const colEl = document.getElementById('movie-collection-input');
+
+            const title = (titleEl.value || '').trim();
+            if (!title) return;
+
+            const movie = {
+                id: createId('movie'),
+                title,
+                format: formatEl.value || 'Blu-ray',
+                year: (yearEl.value || '').trim(),
+                director: (directorEl.value || '').trim(),
+                collections: colEl.value ? [colEl.value] : [],
+                status: 'Unwatched',
+                rating: 0,
+                notes: '',
+                addedAt: Date.now()
+            };
+
+            state.movies.unshift(movie);
+            saveState();
+            renderCatalog();
+
+            titleEl.value = '';
+            yearEl.value = '';
+            directorEl.value = '';
+            showToast(`Added movie "${movie.title}"!`, 'success');
+        }
+
+        function handleAddGame(event) {
+            event.preventDefault();
+            const titleEl = document.getElementById('game-title-input');
+            const playersEl = document.getElementById('game-players-input');
+            const playtimeEl = document.getElementById('game-playtime-input');
+            const statusEl = document.getElementById('game-status-input');
+            const colEl = document.getElementById('game-collection-input');
+
+            const title = (titleEl.value || '').trim();
+            if (!title) return;
+
+            const status = statusEl.value || 'Played';
+            const game = {
+                id: createId('game'),
+                title,
+                players: playersEl.value || '2-4 Players',
+                playtime: playtimeEl.value || '30-60 min',
+                playCount: status === 'Unplayed' ? 0 : 1,
+                collections: colEl.value ? [colEl.value] : [],
+                status,
+                rating: 0,
+                notes: '',
+                addedAt: Date.now()
+            };
+
+            state.games.unshift(game);
+            saveState();
+            renderCatalog();
+
+            titleEl.value = '';
+            showToast(`Added board game "${game.title}"!`, 'success');
+        }
+
+        function incrementGamePlay(gameId) {
+            const game = state.games.find(g => g.id === gameId);
+            if (!game) return;
+            game.playCount = (Number(game.playCount) || 0) + 1;
+            if (game.status === 'Unplayed') game.status = 'Played';
+            saveState();
+            renderCatalog();
+            showToast(`Logged play #${game.playCount} for "${game.title}"!`, 'success');
+        }
+
+        // =====================================================================
+        // STATS, COLLECTION TABS & CATALOG RENDERING
+        // =====================================================================
+        function updateStats() {
+            document.getElementById('tab-count-books').textContent = state.books.length;
+            document.getElementById('tab-count-movies').textContent = state.movies.length;
+            document.getElementById('tab-count-games').textContent = state.games.length;
+
+            if (activeMediaTab === 'books') {
+                const total = state.books.length;
+                const pages = state.books.reduce((sum, b) => sum + (Number(b.pageCount) || 0), 0);
+                const read = state.books.filter(b => b.status === 'Read').length;
+
+                document.getElementById('stat-1-val').textContent = total.toLocaleString();
+                document.getElementById('stat-1-label').textContent = 'Books';
+                document.getElementById('stat-2-val').textContent = pages.toLocaleString();
+                document.getElementById('stat-2-label').textContent = 'Pages';
+                document.getElementById('stat-3-val').textContent = read.toLocaleString();
+                document.getElementById('stat-3-label').textContent = 'Read';
+
+                document.getElementById('mobile-stat-1').textContent = `${total} ${total === 1 ? 'Book' : 'Books'}`;
+                document.getElementById('mobile-stat-2').textContent = `${pages.toLocaleString()} pp.`;
+            } else if (activeMediaTab === 'movies') {
+                const total = state.movies.length;
+                const watched = state.movies.filter(m => m.status === 'Watched').length;
+                const disc4kBluray = state.movies.filter(m => m.format === '4K UHD' || m.format === 'Blu-ray').length;
+
+                document.getElementById('stat-1-val').textContent = total.toLocaleString();
+                document.getElementById('stat-1-label').textContent = 'Movies';
+                document.getElementById('stat-2-val').textContent = disc4kBluray.toLocaleString();
+                document.getElementById('stat-2-label').textContent = '4K / Blu-ray';
+                document.getElementById('stat-3-val').textContent = watched.toLocaleString();
+                document.getElementById('stat-3-label').textContent = 'Watched';
+
+                document.getElementById('mobile-stat-1').textContent = `${total} ${total === 1 ? 'Movie' : 'Movies'}`;
+                document.getElementById('mobile-stat-2').textContent = `${watched} Watched`;
+            } else {
+                const total = state.games.length;
+                const plays = state.games.reduce((sum, g) => sum + (Number(g.playCount) || 0), 0);
+                const favs = state.games.filter(g => g.status === 'Favorite').length;
+
+                document.getElementById('stat-1-val').textContent = total.toLocaleString();
+                document.getElementById('stat-1-label').textContent = 'Games';
+                document.getElementById('stat-2-val').textContent = plays.toLocaleString();
+                document.getElementById('stat-2-label').textContent = 'Total Plays';
+                document.getElementById('stat-3-val').textContent = favs.toLocaleString();
+                document.getElementById('stat-3-label').textContent = 'Favorites';
+
+                document.getElementById('mobile-stat-1').textContent = `${total} ${total === 1 ? 'Game' : 'Games'}`;
+                document.getElementById('mobile-stat-2').textContent = `${plays} Plays`;
+            }
+        }
+
+        function selectCollection(colId) {
+            selectedCollection = colId;
+            renderCatalog();
+        }
+
+        function renderCollectionTabs() {
+            const bar = document.getElementById('collection-tabs-bar');
+            const items = state[activeMediaTab] || [];
+            const cols = state.collections[activeMediaTab] || [];
+            const uncatCount = items.filter(i => !Array.isArray(i.collections) || i.collections.length === 0).length;
+
+            const makeBtn = (id, label, count) => {
+                const active = selectedCollection === id;
+                const cls = active
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-stone-200 hover:bg-stone-50';
+                return `
+                    <button type="button" onclick="selectCollection('${escapeHTML(id)}')" class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${cls}">
+                        <span>${label}</span>
+                        <span class="px-1.5 py-0.5 rounded-md text-[10px] ${active ? 'bg-white/20 text-white' : 'bg-stone-100 text-slate-600'}">${count}</span>
+                    </button>
+                `;
+            };
+
+            const allLabel = activeMediaTab === 'books' ? '📚 All Books' : activeMediaTab === 'movies' ? '🎬 All Movies' : '🎲 All Games';
+            let html = makeBtn('ALL', allLabel, items.length);
+            cols.forEach(c => {
+                const count = items.filter(i => Array.isArray(i.collections) && i.collections.includes(c.id)).length;
+                html += makeBtn(c.id, `${escapeHTML(c.emoji)} ${escapeHTML(c.name)}`, count);
+            });
+            html += makeBtn('UNCATEGORIZED', '📂 Uncategorized', uncatCount);
+            html += `<button type="button" onclick="openCollectionsModal()" class="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-dashed border-amber-400 bg-amber-50/80 hover:bg-amber-100 text-amber-900 text-xs font-semibold transition">+ Collections</button>`;
+            bar.innerHTML = html;
+        }
+
+        function renderCatalog() {
+            updateStats();
+            renderCollectionTabs();
+
+            const grid = document.getElementById('catalog-grid');
+            const emptyState = document.getElementById('empty-state');
+            const query = (document.getElementById('search-input').value || '').trim().toLowerCase();
+            const statusFilter = document.getElementById('filter-status').value;
+            const sortBy = document.getElementById('sort-select').value;
+
+            const items = state[activeMediaTab] || [];
+            const cols = state.collections[activeMediaTab] || [];
+
+            let filtered = items.filter(item => {
+                const itemCols = Array.isArray(item.collections) ? item.collections : [];
+                const colMatch =
+                    selectedCollection === 'ALL' ? true :
+                    selectedCollection === 'UNCATEGORIZED' ? itemCols.length === 0 :
+                    itemCols.includes(selectedCollection);
+
+                const statusMatch = statusFilter === 'ALL' || item.status === statusFilter;
+                const colNames = itemCols.map(id => (cols.find(c => c.id === id) || {}).name || '').join(' ');
+                const extra = activeMediaTab === 'books'
+                    ? `${(item.authors || []).join(' ')} ${item.isbn || ''}`
+                    : activeMediaTab === 'movies'
+                    ? `${item.director || ''} ${item.year || ''} ${item.format || ''}`
+                    : `${item.players || ''} ${item.playtime || ''}`;
+                const hay = `${item.title || ''} ${extra} ${item.notes || ''} ${colNames}`.toLowerCase();
+                return colMatch && statusMatch && (!query || hay.includes(query));
+            });
+
+            filtered.sort((a, b) => {
+                if (sortBy === 'title') return (a.title || '').localeCompare(b.title || '');
+                if (sortBy === 'creator') return (((a.authors && a.authors[0]) || '')).localeCompare(((b.authors && b.authors[0]) || ''));
+                if (sortBy === 'pages') return (Number(b.pageCount) || 0) - (Number(a.pageCount) || 0);
+                if (sortBy === 'year') return (Number(b.year) || 0) - (Number(a.year) || 0);
+                if (sortBy === 'plays') return (Number(b.playCount) || 0) - (Number(a.playCount) || 0);
+                return (b.addedAt || 0) - (a.addedAt || 0);
+            });
+
+            if (items.length === 0) {
+                grid.innerHTML = '';
+                const iconEl = document.getElementById('empty-state-icon');
+                const titleEl = document.getElementById('empty-state-title');
+                const descEl = document.getElementById('empty-state-desc');
+                const ctaEl = document.getElementById('empty-state-cta');
+                if (activeMediaTab === 'books') {
+                    iconEl.textContent = '📚';
+                    titleEl.textContent = 'Your digital bookshelf is empty';
+                    descEl.textContent = 'Scan a book barcode, snap a barcode photo, enter an ISBN, or click Try Sample ISBN.';
+                    ctaEl.classList.remove('hidden');
+                } else if (activeMediaTab === 'movies') {
+                    iconEl.textContent = '🎬';
+                    titleEl.textContent = 'Your movie catalog is empty';
+                    descEl.textContent = 'Type a movie title above to add it to your collection.';
+                    ctaEl.classList.add('hidden');
+                } else {
+                    iconEl.textContent = '🎲';
+                    titleEl.textContent = 'Your board game catalog is empty';
+                    descEl.textContent = 'Type a board game name above to add it and track game nights.';
+                    ctaEl.classList.add('hidden');
+                }
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+
+            if (filtered.length === 0) {
+                grid.innerHTML = `<div class="col-span-full bg-white rounded-2xl border border-stone-200 p-8 text-center text-sm text-slate-500">No items match your current filters.</div>`;
+                return;
+            }
+
+            grid.innerHTML = filtered.map(item => {
+                if (activeMediaTab === 'books') return renderBookCard(item, cols);
+                if (activeMediaTab === 'movies') return renderMovieCard(item, cols);
+                return renderGameCard(item, cols);
+            }).join('');
+        }
+
+        function renderColChips(itemCols, cols) {
+            return (itemCols || [])
+                .map(id => cols.find(c => c.id === id))
+                .filter(Boolean)
+                .map(c => {
+                    const clr = COLLECTION_COLORS[c.color] || COLLECTION_COLORS.stone;
+                    return `<button type="button" onclick="selectCollection('${escapeHTML(c.id)}')" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${clr.bg} ${clr.text} ${clr.border}">${escapeHTML(c.emoji)} ${escapeHTML(c.name)}</button>`;
+                }).join('');
+        }
+
+        function getStatusBtn(item) {
+            const list = STATUS_OPTIONS[activeMediaTab] || [];
+            const cfg = list.find(s => s.value === item.status) || list[0];
+            return `<button type="button" onclick="cycleStatus('${escapeHTML(item.id)}')" class="px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${cfg.badge}">${escapeHTML(cfg.label)}</button>`;
+        }
+
+        function cycleStatus(itemId) {
+            const items = state[activeMediaTab] || [];
+            const item = items.find(i => i.id === itemId);
+            if (!item) return;
+            const order = (STATUS_OPTIONS[activeMediaTab] || []).map(s => s.value);
+            const next = (order.indexOf(item.status) + 1) % order.length;
+            item.status = order[next];
+            saveState();
+            renderCatalog();
+        }
+
+        function renderBookCard(book, cols) {
+            const cover = book.coverUrl
+                ? `<img src="${escapeHTML(book.coverUrl)}" alt="${escapeHTML(book.title)}" onerror="this.onerror=null;this.src='https://placehold.co/120x180/E7E5E4/57534E?text=Book';" class="w-20 sm:w-24 h-28 sm:h-36 object-cover rounded-lg border border-stone-200 shrink-0 bg-stone-100">`
+                : `<div class="w-20 sm:w-24 h-28 sm:h-36 rounded-lg border border-stone-200 bg-amber-50 flex items-center justify-center p-2 text-center shrink-0"><span class="font-serif text-[11px] font-bold text-slate-700 line-clamp-3">${escapeHTML(book.title)}</span></div>`;
+
+            const meta = [book.publishedYear, book.pageCount ? `${book.pageCount} pp.` : '', (book.categories && book.categories[0]) || ''].filter(Boolean).join(' • ');
+            const stars = book.rating > 0 ? `<span class="text-amber-500 text-xs">${'★'.repeat(book.rating)}${'☆'.repeat(5 - book.rating)}</span>` : '';
+            const chips = renderColChips(book.collections, cols);
+
+            return `
+                <article class="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs flex gap-3.5 sm:gap-4">
+                    ${cover}
+                    <div class="flex-1 min-w-0 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-start justify-between gap-2">
+                                <h3 class="font-serif font-bold text-slate-900 text-base leading-snug line-clamp-2">${escapeHTML(book.title)}</h3>
+                                <button type="button" onclick="openDeleteModal('${escapeHTML(book.id)}')" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg shrink-0" title="Remove">✕</button>
+                            </div>
+                            <p class="text-xs sm:text-sm font-medium text-slate-600 truncate mt-0.5">${escapeHTML((book.authors || []).join(', '))}</p>
+                            <p class="text-[11px] text-slate-400 mt-1 truncate">${escapeHTML(meta || `ISBN: ${book.isbn}`)}</p>
+                            ${chips ? `<div class="flex flex-wrap gap-1 mt-2">${chips}</div>` : ''}
+                            ${book.notes ? `<p class="mt-2 text-xs text-slate-600 bg-stone-50 px-2.5 py-1.5 rounded-lg border border-stone-100 line-clamp-2 italic">"${escapeHTML(book.notes)}"</p>` : ''}
+                        </div>
+                        <div class="pt-3 mt-2 border-t border-stone-100 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">${getStatusBtn(book)}${stars}</div>
+                            <button type="button" onclick="openEditModal('${escapeHTML(book.id)}')" class="text-xs font-medium text-slate-600 hover:text-amber-700 px-2.5 py-1 rounded-lg hover:bg-amber-50 transition">Edit</button>
+                        </div>
+                    </div>
+                </article>
+            `;
+        }
+
+        function renderMovieCard(movie, cols) {
+            const meta = [movie.year, movie.director].filter(Boolean).join(' • ');
+            const stars = movie.rating > 0 ? `<span class="text-amber-500 text-xs">${'★'.repeat(movie.rating)}${'☆'.repeat(5 - movie.rating)}</span>` : '';
+            const chips = renderColChips(movie.collections, cols);
+
+            return `
+                <article class="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs flex gap-3.5 sm:gap-4">
+                    <div class="w-16 sm:w-20 h-24 sm:h-28 rounded-xl bg-slate-900 text-white flex flex-col items-center justify-center p-2 text-center shrink-0">
+                        <span class="text-2xl mb-1">🎬</span>
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-amber-300">${escapeHTML(movie.format || 'Movie')}</span>
+                    </div>
+                    <div class="flex-1 min-w-0 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-start justify-between gap-2">
+                                <h3 class="font-serif font-bold text-slate-900 text-base leading-snug line-clamp-2">${escapeHTML(movie.title)}</h3>
+                                <button type="button" onclick="openDeleteModal('${escapeHTML(movie.id)}')" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg shrink-0" title="Remove">✕</button>
+                            </div>
+                            ${meta ? `<p class="text-xs text-slate-500 truncate mt-0.5">${escapeHTML(meta)}</p>` : ''}
+                            ${chips ? `<div class="flex flex-wrap gap-1 mt-2">${chips}</div>` : ''}
+                            ${movie.notes ? `<p class="mt-2 text-xs text-slate-600 bg-stone-50 px-2.5 py-1.5 rounded-lg border border-stone-100 line-clamp-2 italic">"${escapeHTML(movie.notes)}"</p>` : ''}
+                        </div>
+                        <div class="pt-3 mt-2 border-t border-stone-100 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">${getStatusBtn(movie)}${stars}</div>
+                            <button type="button" onclick="openEditModal('${escapeHTML(movie.id)}')" class="text-xs font-medium text-slate-600 hover:text-amber-700 px-2.5 py-1 rounded-lg hover:bg-amber-50 transition">Edit</button>
+                        </div>
+                    </div>
+                </article>
+            `;
+        }
+
+        function renderGameCard(game, cols) {
+            const plays = Number(game.playCount) || 0;
+            const stars = game.rating > 0 ? `<span class="text-amber-500 text-xs">${'★'.repeat(game.rating)}${'☆'.repeat(5 - game.rating)}</span>` : '';
+            const chips = renderColChips(game.collections, cols);
+
+            return `
+                <article class="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs flex gap-3.5 sm:gap-4">
+                    <div class="w-16 sm:w-20 h-24 sm:h-28 rounded-xl bg-amber-50 border border-amber-200 flex flex-col items-center justify-center p-2 text-center shrink-0">
+                        <span class="text-2xl mb-1">🎲</span>
+                        <span class="text-[11px] font-bold text-amber-900">${plays} ${plays === 1 ? 'Play' : 'Plays'}</span>
+                    </div>
+                    <div class="flex-1 min-w-0 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-start justify-between gap-2">
+                                <h3 class="font-serif font-bold text-slate-900 text-base leading-snug line-clamp-2">${escapeHTML(game.title)}</h3>
+                                <button type="button" onclick="openDeleteModal('${escapeHTML(game.id)}')" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg shrink-0" title="Remove">✕</button>
+                            </div>
+                            <div class="flex flex-wrap gap-1.5 mt-1 text-xs text-slate-600">
+                                <span class="px-2 py-0.5 rounded-md bg-stone-100 border border-stone-200 font-medium">${escapeHTML(game.players || '2-4 Players')}</span>
+                                <span class="px-2 py-0.5 rounded-md bg-stone-100 border border-stone-200 font-medium">${escapeHTML(game.playtime || '30-60 min')}</span>
+                            </div>
+                            ${chips ? `<div class="flex flex-wrap gap-1 mt-2">${chips}</div>` : ''}
+                            ${game.notes ? `<p class="mt-2 text-xs text-slate-600 bg-stone-50 px-2.5 py-1.5 rounded-lg border border-stone-100 line-clamp-2 italic">"${escapeHTML(game.notes)}"</p>` : ''}
+                        </div>
+                        <div class="pt-3 mt-2 border-t border-stone-100 flex items-center justify-between gap-2 flex-wrap">
+                            <div class="flex items-center gap-1.5">
+                                ${getStatusBtn(game)}
+                                <button type="button" onclick="incrementGamePlay('${escapeHTML(game.id)}')" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold transition">+1 Play</button>
+                                ${stars}
+                            </div>
+                            <button type="button" onclick="openEditModal('${escapeHTML(game.id)}')" class="text-xs font-medium text-slate-600 hover:text-amber-700 px-2 py-1 rounded-lg hover:bg-amber-50 transition">Edit</button>
+                        </div>
+                    </div>
+                </article>
+            `;
+        }
+
+        // =====================================================================
+        // EDIT, COLLECTIONS & DELETE MODALS
+        // =====================================================================
+        function openEditModal(itemId) {
+            const item = (state[activeMediaTab] || []).find(i => i.id === itemId);
+            if (!item) return;
+
+            editingId = itemId;
+            editingCollections = Array.isArray(item.collections) ? [...item.collections] : [];
+            editingRating = Number(item.rating) || 0;
+
+            document.getElementById('modal-item-title').textContent = item.title;
+            document.getElementById('modal-item-subtitle').textContent =
+                activeMediaTab === 'books' ? (item.authors || []).join(', ') :
+                activeMediaTab === 'movies' ? [item.year, item.format].filter(Boolean).join(' • ') :
+                [item.players, item.playtime].filter(Boolean).join(' • ');
+
+            const statusSelect = document.getElementById('modal-status-select');
+            statusSelect.innerHTML = (STATUS_OPTIONS[activeMediaTab] || [])
+                .map(o => `<option value="${escapeHTML(o.value)}">${escapeHTML(o.label.replace(' ✓', '').replace(' ★', ''))}</option>`).join('');
+            statusSelect.value = item.status;
+
+            const extra = document.getElementById('modal-extra-fields');
+            if (activeMediaTab === 'movies') {
+                extra.innerHTML = `
+                    <div class="grid grid-cols-3 gap-2">
+                        <div>
+                            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Format</label>
+                            <select id="edit-movie-format" class="w-full px-2 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs">
+                                <option value="Blu-ray">Blu-ray</option>
+                                <option value="4K UHD">4K UHD</option>
+                                <option value="DVD">DVD</option>
+                                <option value="Digital">Digital</option>
+                                <option value="VHS / Other">VHS / Other</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Year</label>
+                            <input type="text" id="edit-movie-year" value="${escapeHTML(item.year || '')}" maxlength="4" class="w-full px-2 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Director</label>
+                            <input type="text" id="edit-movie-director" value="${escapeHTML(item.director || '')}" class="w-full px-2 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs">
+                        </div>
+                    </div>`;
+                document.getElementById('edit-movie-format').value = item.format || 'Blu-ray';
+            } else if (activeMediaTab === 'games') {
+                extra.innerHTML = `
+                    <div class="grid grid-cols-3 gap-2">
+                        <div>
+                            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Players</label>
+                            <input type="text" id="edit-game-players" value="${escapeHTML(item.players || '')}" class="w-full px-2 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Playtime</label>
+                            <input type="text" id="edit-game-playtime" value="${escapeHTML(item.playtime || '')}" class="w-full px-2 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Plays</label>
+                            <input type="number" min="0" id="edit-game-plays" value="${Number(item.playCount) || 0}" class="w-full px-2 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs">
+                        </div>
+                    </div>`;
+            } else {
+                extra.innerHTML = '';
+            }
+
+            document.getElementById('modal-notes-input').value = item.notes || '';
+            renderEditCollections();
+            renderEditStars();
+            document.getElementById('edit-modal').classList.remove('hidden');
+        }
+
+        function renderEditCollections() {
+            const box = document.getElementById('modal-collections-list');
+            const cols = state.collections[activeMediaTab] || [];
+            box.innerHTML = cols.map(c => {
+                const active = editingCollections.includes(c.id);
+                const clr = COLLECTION_COLORS[c.color] || COLLECTION_COLORS.stone;
+                const cls = active ? `${clr.bg} ${clr.text} ${clr.border} ring-2 ring-amber-400/60 font-semibold` : 'bg-stone-50 text-slate-600 border-stone-200';
+                return `<button type="button" onclick="toggleEditCollection('${escapeHTML(c.id)}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs transition ${cls}">${escapeHTML(c.emoji)} ${escapeHTML(c.name)} ${active ? '✓' : ''}</button>`;
+            }).join('');
+        }
+
+        function toggleEditCollection(colId) {
+            if (editingCollections.includes(colId)) {
+                editingCollections = editingCollections.filter(id => id !== colId);
+            } else {
+                editingCollections.push(colId);
+            }
+            renderEditCollections();
+        }
+
+        function renderEditStars() {
+            const box = document.getElementById('modal-rating-stars');
+            box.innerHTML = [1, 2, 3, 4, 5].map(n => `
+                <button type="button" onclick="setEditRating(${n})" class="text-2xl ${n <= editingRating ? 'text-amber-500' : 'text-stone-300'}">★</button>
+            `).join('') + (editingRating > 0 ? `<button type="button" onclick="setEditRating(0)" class="ml-2 text-xs text-slate-400 hover:text-slate-600">Clear</button>` : '');
+        }
+
+        function setEditRating(n) {
+            editingRating = n;
+            renderEditStars();
+        }
+
+        function closeEditModal() {
+            editingId = null;
+            editingCollections = [];
+            document.getElementById('edit-modal').classList.add('hidden');
+        }
+
+        function saveItemEdits() {
+            const item = (state[activeMediaTab] || []).find(i => i.id === editingId);
+            if (!item) return;
+
+            item.collections = [...editingCollections];
+            item.status = document.getElementById('modal-status-select').value;
+            item.rating = editingRating;
+            item.notes = (document.getElementById('modal-notes-input').value || '').trim();
+
+            if (activeMediaTab === 'movies') {
+                item.format = document.getElementById('edit-movie-format').value;
+                item.year = (document.getElementById('edit-movie-year').value || '').trim();
+                item.director = (document.getElementById('edit-movie-director').value || '').trim();
+            } else if (activeMediaTab === 'games') {
+                item.players = (document.getElementById('edit-game-players').value || '').trim();
+                item.playtime = (document.getElementById('edit-game-playtime').value || '').trim();
+                item.playCount = Math.max(0, Number(document.getElementById('edit-game-plays').value) || 0);
+            }
+
+            saveState();
+            renderCatalog();
+            closeEditModal();
+            showToast('Item updated.', 'success');
+        }
+
+        function openCollectionsModal() {
+            const label = activeMediaTab === 'books' ? 'Book Collections' : activeMediaTab === 'movies' ? 'Movie Collections' : 'Board Game Collections';
+            document.getElementById('collections-modal-title').textContent = `Manage ${label}`;
+            renderColorRow();
+            renderCollectionsList();
+            document.getElementById('collections-modal').classList.remove('hidden');
+        }
+
+        function closeCollectionsModal() {
+            document.getElementById('collections-modal').classList.add('hidden');
+            syncCollectionDropdowns();
+            if (editingId) renderEditCollections();
+            renderCatalog();
+        }
+
+        function renderColorRow() {
+            const row = document.getElementById('color-picker-row');
+            row.innerHTML = Object.keys(COLLECTION_COLORS).map(key => {
+                const c = COLLECTION_COLORS[key];
+                const active = newColColor === key ? 'ring-2 ring-offset-1 ring-slate-800 scale-110' : 'opacity-75';
+                return `<button type="button" onclick="newColColor='${key}';renderColorRow();" class="w-5 h-5 rounded-full ${c.dot} ${active} transition"></button>`;
+            }).join('');
+        }
+
+        function renderCollectionsList() {
+            const list = document.getElementById('manage-collections-list');
+            const cols = state.collections[activeMediaTab] || [];
+            const items = state[activeMediaTab] || [];
+
+            list.innerHTML = cols.map(c => {
+                const count = items.filter(i => Array.isArray(i.collections) && i.collections.includes(c.id)).length;
+                const clr = COLLECTION_COLORS[c.color] || COLLECTION_COLORS.stone;
+                return `
+                    <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-stone-200 bg-white">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="px-2 py-1 rounded-lg border text-xs font-semibold ${clr.bg} ${clr.text} ${clr.border}">${escapeHTML(c.emoji)} ${escapeHTML(c.name)}</span>
+                            <span class="text-xs text-slate-400 shrink-0">${count}</span>
+                        </div>
+                        <button type="button" onclick="deleteCollection('${escapeHTML(c.id)}')" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg" title="Delete collection">✕</button>
+                    </div>`;
+            }).join('');
+        }
+
+        function handleAddCollection(event) {
+            event.preventDefault();
+            const nameEl = document.getElementById('new-col-name');
+            const emojiEl = document.getElementById('new-col-emoji');
+            const name = (nameEl.value || '').trim();
+            const emoji = (emojiEl.value || '🏷️').trim() || '🏷️';
+            if (!name) return;
+
+            state.collections[activeMediaTab].push({
+                id: createId(`${activeMediaTab}_col`),
+                name,
+                emoji,
+                color: newColColor,
+                keywords: name.toLowerCase().split(/[\s&/,-]+/).filter(w => w.length > 2)
+            });
+
+            saveState();
+            syncCollectionDropdowns();
+            nameEl.value = '';
+            renderCollectionsList();
+            renderCatalog();
+            showToast(`Created "${emoji} ${name}"!`, 'success');
+        }
+
+        function deleteCollection(colId) {
+            state.collections[activeMediaTab] = state.collections[activeMediaTab].filter(c => c.id !== colId);
+            state[activeMediaTab].forEach(item => {
+                if (Array.isArray(item.collections)) {
+                    item.collections = item.collections.filter(id => id !== colId);
+                }
+            });
+            editingCollections = editingCollections.filter(id => id !== colId);
+            if (selectedCollection === colId) selectedCollection = 'ALL';
+            saveState();
+            syncCollectionDropdowns();
+            renderCollectionsList();
+            renderCatalog();
+            showToast('Collection deleted.', 'info');
+        }
+
+        function openDeleteModal(itemId) {
+            const item = (state[activeMediaTab] || []).find(i => i.id === itemId);
+            if (!item) return;
+            deletingId = itemId;
+            document.getElementById('delete-modal-text').textContent = `Remove "${item.title}" from your catalog?`;
+            document.getElementById('confirm-delete-btn').onclick = confirmDelete;
+            document.getElementById('delete-modal').classList.remove('hidden');
+        }
+
+        function closeDeleteModal() {
+            deletingId = null;
+            document.getElementById('delete-modal').classList.add('hidden');
+        }
+
+        function confirmDelete() {
+            if (!deletingId) return;
+            state[activeMediaTab] = (state[activeMediaTab] || []).filter(i => i.id !== deletingId);
+            saveState();
+            renderCatalog();
+            closeDeleteModal();
+            showToast('Removed item.', 'info');
+        }
+
+        // =====================================================================
+        // CSV EXPORT & JSON BACKUP / RESTORE
+        // =====================================================================
+        function csvCell(val) {
+            return `"${String(val == null ? '' : val).replace(/"/g, '""')}"`;
+        }
+
+        function exportCSV() {
+            const items = state[activeMediaTab] || [];
+            const cols = state.collections[activeMediaTab] || [];
+            if (items.length === 0) {
+                showToast(`No ${activeMediaTab} to export.`, 'warning');
+                return;
+            }
+
+            let headers = [];
+            let rows = [];
+
+            if (activeMediaTab === 'books') {
+                headers = ['ISBN', 'Title', 'Authors', 'Collections', 'Publisher', 'Year', 'Pages', 'Status', 'Rating', 'Notes'];
+                rows = items.map(b => {
+                    const colNames = (b.collections || []).map(id => (cols.find(c => c.id === id) || {}).name).filter(Boolean).join('; ');
+                    return [b.isbn, b.title, (b.authors || []).join('; '), colNames, b.publisher, b.publishedYear, b.pageCount || 0, b.status, b.rating || 0, b.notes || ''].map(csvCell);
+                });
+            } else if (activeMediaTab === 'movies') {
+                headers = ['Title', 'Format', 'Year', 'Director', 'Collections', 'Status', 'Rating', 'Notes'];
+                rows = items.map(m => {
+                    const colNames = (m.collections || []).map(id => (cols.find(c => c.id === id) || {}).name).filter(Boolean).join('; ');
+                    return [m.title, m.format, m.year, m.director, colNames, m.status, m.rating || 0, m.notes || ''].map(csvCell);
+                });
+            } else {
+                headers = ['Title', 'Players', 'Playtime', 'Plays', 'Collections', 'Status', 'Rating', 'Notes'];
+                rows = items.map(g => {
+                    const colNames = (g.collections || []).map(id => (cols.find(c => c.id === id) || {}).name).filter(Boolean).join('; ');
+                    return [g.title, g.players, g.playtime, g.playCount || 0, colNames, g.status, g.rating || 0, g.notes || ''].map(csvCell);
+                });
+            }
+
+            const csv = [headers.map(csvCell).join(','), ...rows.map(r => r.join(','))].join('\n');
+            downloadBlob(csv, `shelfscan-${activeMediaTab}-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8;');
+            showToast(`Exported ${activeMediaTab} CSV.`, 'success');
+        }
+
+        function exportJSON() {
+            const payload = {
+                app: 'ShelfScan',
+                version: 1,
+                exportedAt: new Date().toISOString(),
+                books: state.books,
+                movies: state.movies,
+                games: state.games,
+                collections: state.collections
+            };
+            downloadBlob(JSON.stringify(payload, null, 2), `shelfscan-backup-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+            showToast('Downloaded JSON backup.', 'success');
+        }
+
+        function importJSON(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    let added = 0;
+
+                    ['books', 'movies', 'games'].forEach(tab => {
+                        if (parsed.collections && Array.isArray(parsed.collections[tab])) {
+                            parsed.collections[tab].forEach(c => {
+                                if (c && c.id && c.name && !state.collections[tab].some(existing => existing.id === c.id)) {
+                                    state.collections[tab].push(c);
+                                }
+                            });
+                        }
+                    });
+
+                    (Array.isArray(parsed.books) ? parsed.books : []).forEach(b => {
+                        if (b && b.title && !state.books.some(x => (b.isbn && x.isbn === b.isbn) || x.id === b.id)) {
+                            state.books.push({ ...b, id: b.id || createId('book'), collections: Array.isArray(b.collections) ? b.collections : [] });
+                            added++;
+                        }
+                    });
+
+                    (Array.isArray(parsed.movies) ? parsed.movies : []).forEach(m => {
+                        if (m && m.title && !state.movies.some(x => x.id === m.id)) {
+                            state.movies.push({ ...m, id: m.id || createId('movie'), collections: Array.isArray(m.collections) ? m.collections : [] });
+                            added++;
+                        }
+                    });
+
+                    (Array.isArray(parsed.games) ? parsed.games : []).forEach(g => {
+                        if (g && g.title && !state.games.some(x => x.id === g.id)) {
+                            state.games.push({ ...g, id: g.id || createId('game'), collections: Array.isArray(g.collections) ? g.collections : [] });
+                            added++;
+                        }
+                    });
+
+                    saveState();
+                    syncCollectionDropdowns();
+                    renderCatalog();
+                    showToast(`Restored ${added} item(s) from backup.`, 'success');
+                } catch (err) {
+                    showToast('Invalid JSON backup file.', 'error');
+                }
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        function downloadBlob(content, filename, mimeType) {
+            const blob = new Blob([content], { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // Start cleanly once DOM is ready
+        document.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            switchMediaTab('books');
+        });
+    </script>
+</body>
+</html>
